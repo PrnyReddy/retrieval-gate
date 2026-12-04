@@ -1,0 +1,12 @@
+{
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "rerank_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+  "embed_chars": 0,
+  "candidates": 100,
+  "rrf_k": 60,
+  "rerank_depth": 50,
+  "gate": {
+    "strategy": "hybrid",
+    "max_drop": 0.01
+  }
+}
