@@ -1,0 +1,30 @@
+name: retrieval gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache
+            data
+          key: retrieval-${{ hashFiles('config.json', 'retrieval_gate/data.py') }}
+      - run: uv sync --locked
+      - name: Unit tests
+        run: uv run pytest -q
+      - name: Fail if retrieval quality dropped
+        run: uv run python -m retrieval_gate gate

@@ -1,0 +1,10 @@
+{
+ "strategy": "hybrid",
+ "queries": 300,
+ "metrics": {
+  "ndcg@10": 0.7367,
+  "recall@10": 0.8554,
+  "recall@100": 0.965,
+  "mrr@10": 0.7048
+ }
+}
