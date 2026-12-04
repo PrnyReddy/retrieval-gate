@@ -1,5 +1,9 @@
 # retrieval-gate
 
+[![retrieval gate](https://github.com/PrnyReddy/retrieval-gate/actions/workflows/gate.yml/badge.svg?branch=main)](https://github.com/PrnyReddy/retrieval-gate/actions/workflows/gate.yml)
+
+**[Live report: rag.prny.tech](https://rag.prny.tech)**
+
 A change to chunking, embeddings or ranking can make a RAG app quietly worse. retrieval-gate scores
 retrieval against human-labelled queries and **fails the build when quality drops**.
 
