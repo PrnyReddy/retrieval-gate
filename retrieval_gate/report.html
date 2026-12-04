@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>retrieval-gate: SciFact results</title>
+<style>
+  :root { color-scheme: light dark; --ink: #14161a; --soft: #565d68; --paper: #fff; --line: #d9dde3; --hit: #1f4fd1; --hit-bg: #eef2fd; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eceef2; --soft: #a3abb8; --paper: #111317; --line: #2c313a; --hit: #8ca5ec; --hit-bg: #1b2238; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 1.25rem; margin: 48px 0 8px; }
+  p { margin: 0 0 12px; max-width: 70ch; }
+  .soft { color: var(--soft); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  .best { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  label { display: grid; gap: 4px; font-size: .875rem; color: var(--soft); min-width: 0; }
+  label.wide { flex: 1 1 320px; }
+  select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px; width: 100%; }
+  blockquote { margin: 0 0 16px; font-size: 1.125rem; }
+  .columns { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .columns h3 { font-size: 1rem; margin: 0 0 8px; }
+  ol { margin: 0; padding: 0; list-style: none; counter-reset: rank; }
+  li { counter-increment: rank; padding: 6px 8px; border-left: 3px solid transparent; border-bottom: 1px solid var(--line); font-size: .875rem; overflow-wrap: anywhere; }
+  li::before { content: counter(rank) ". "; color: var(--soft); }
+  li.hit { border-left-color: var(--hit); background: var(--hit-bg); }
+  li.hit strong { color: var(--hit); }
+  a { color: var(--hit); }
+  footer { margin-top: 48px; font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Which retrieval setup should a RAG app ship?</h1>
+  <p>Four strategies, scored on a public set of scientific claims where people have already marked which papers answer each one.</p>
+  <p class="soft" id="setup"></p>
+  <noscript><p>This report needs JavaScript to draw its tables.</p></noscript>
+
+  <h2>Scores</h2>
+  <p class="soft">Higher is better for the first four columns; lower is better for latency. The best value in each column is bold and underlined.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Scores by strategy"><table id="scores"></table></div>
+
+  <h2>Is the difference real?</h2>
+  <p class="soft">Change in nDCG@10 with a 95% interval from resampling the queries. An interval that includes zero could be luck.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Paired comparisons"><table id="comparisons"></table></div>
+
+  <section id="sweep-section">
+    <h2>What does cheaper embedding cost?</h2>
+    <p class="soft">Dense retrieval only: each document is cut to a character limit before embedding.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Embedding cost against quality"><table id="sweep"></table></div>
+  </section>
+
+  <h2>Look at single queries</h2>
+  <div class="controls">
+    <label>Show<select id="filter"></select></label>
+    <label class="wide">Query<select id="query"></select></label>
+  </div>
+  <blockquote id="claim" aria-live="polite"></blockquote>
+  <div class="columns" id="columns"></div>
+
+  <footer class="soft">Data: SciFact (Wadden et al., 2020) as packaged by <a href="https://github.com/beir-cellar/beir">BEIR</a>. Licensed CC BY-NC 2.0. Only claims and paper titles are shown.</footer>
+</main>
+
+<script type="application/json" id="data">/*DATA*/null</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent)
+const $ = (id) => document.getElementById(id)
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag)
+  if (text !== undefined) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+const names = { bm25: 'BM25 (keywords)', dense: 'Dense (vectors)', hybrid: 'Hybrid (RRF)', rerank: 'Hybrid + rerank' }
+const strategies = Object.keys(names).filter((s) => D.runs[s])
+const signed = (x) => (x >= 0 ? '+' : '') + x.toFixed(4)
+const interval = (r) => `[${signed(r.low)}, ${signed(r.high)}]`
+const verdict = (r) => (r.low > 0 ? 'better' : r.high < 0 ? 'worse' : 'could be noise')
+
+function table(target, head, rows) {
+  const tr = (cells, tag) => {
+    const row = el('tr')
+    for (const c of cells) {
+      const cell = el(tag, c.text ?? c, c.cls)
+      if (tag === 'th') cell.scope = 'col'
+      row.append(cell)
+    }
+    return row
+  }
+  const thead = el('thead'), tbody = el('tbody')
+  thead.append(tr(head, 'th'))
+  rows.forEach((r) => tbody.append(tr(r, 'td')))
+  $(target).append(thead, tbody)
+}
+
+$('setup').textContent = `${D.corpus_size.toLocaleString('en-US')} documents, ${Object.keys(D.queries).length} test queries. ` +
+  `Embeddings: ${D.config.embed_model}. Reranker: ${D.config.rerank_model}, top ${D.config.rerank_depth}. ` +
+  `Latency measured on CPU, one query at a time (${D.machine}).`
+
+const columns = [['ndcg@10', 'nDCG@10', 4], ['recall@10', 'Recall@10', 4], ['recall@100', 'Recall@100', 4], ['mrr@10', 'MRR@10', 4], ['p50_ms', 'p50 ms', 1], ['p95_ms', 'p95 ms', 1]]
+const value = (s, key) => (key.endsWith('_ms') ? D.runs[s][key] : D.runs[s].metrics[key])
+table('scores', ['Strategy', ...columns.map((c) => c[1])], strategies.map((s) => [
+  names[s],
+  ...columns.map(([key, , digits]) => {
+    const all = strategies.map((o) => value(o, key))
+    const best = key.endsWith('_ms') ? Math.min(...all) : Math.max(...all)
+    return { text: value(s, key).toFixed(digits), cls: value(s, key) === best ? 'best' : '' }
+  }),
+]))
+
+table('comparisons', ['Change', 'nDCG@10', '95% interval', 'Reading'],
+  D.comparisons.map((c) => [`${names[c.from]} to ${names[c.to]}`, signed(c.delta), interval(c), verdict(c)]))
+
+if (D.sweep.length) {
+  table('sweep', ['Characters kept', 'Tokens embedded', 'Tokens saved', 'nDCG@10', 'Change', '95% interval'],
+    D.sweep.map((r) => [r.embed_chars || 'all', r.tokens.toLocaleString('en-US'), (r.tokens_saved * 100).toFixed(1) + '%',
+      r['ndcg@10'].toFixed(4), r.embed_chars ? signed(r.delta) : 'baseline', r.embed_chars ? interval(r) : '']))
+} else {
+  $('sweep-section').hidden = true
+}
+
+const n = (s, q) => D.runs[s].ndcg[q]
+const filters = {
+  'All queries': () => true,
+  'Dense beats BM25': (q) => n('dense', q) > n('bm25', q),
+  'BM25 beats dense': (q) => n('bm25', q) > n('dense', q),
+  'Reranking helps': (q) => n('rerank', q) > n('hybrid', q),
+  'Reranking hurts': (q) => n('rerank', q) < n('hybrid', q),
+  'Every strategy misses': (q) => strategies.every((s) => n(s, q) === 0),
+}
+const matching = (name) => Object.keys(D.queries).filter(filters[name])
+for (const name of Object.keys(filters)) {
+  const option = el('option', `${name} (${matching(name).length})`)
+  option.value = name
+  $('filter').append(option)
+}
+
+function showQuery() {
+  const q = $('query').value
+  $('columns').replaceChildren()
+  if (!q) {
+    $('claim').textContent = 'No query matches this filter.'
+    return
+  }
+  const relevant = D.qrels[q]
+  $('claim').textContent = D.queries[q]
+  for (const s of strategies) {
+    const section = el('section'), list = el('ol')
+    section.append(el('h3', `${names[s]}: nDCG ${n(s, q).toFixed(2)}`))
+    for (const id of D.runs[s].rankings[q]) {
+      const item = el('li')
+      if (id in relevant) {
+        item.className = 'hit'
+        item.append(el('strong', 'Relevant. '))
+      }
+      item.append(document.createTextNode(D.titles[id] ?? id))
+      list.append(item)
+    }
+    section.append(list)
+    $('columns').append(section)
+  }
+}
+
+function showFilter() {
+  $('query').replaceChildren(...matching($('filter').value).map((q) => {
+    const option = el('option', D.queries[q])
+    option.value = q
+    return option
+  }))
+  showQuery()
+}
+
+$('filter').addEventListener('change', showFilter)
+$('query').addEventListener('change', showQuery)
+showFilter()
+</script>
+</body>
+</html>
