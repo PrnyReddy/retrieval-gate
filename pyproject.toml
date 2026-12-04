@@ -1,0 +1,18 @@
+[project]
+name = "retrieval-gate"
+version = "0.1.0"
+description = "Score RAG retrieval on a labelled benchmark and fail CI when quality drops"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastembed>=0.7",
+    "numpy>=2",
+    "py-rust-stemmers>=0.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "playwright>=1.50"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
